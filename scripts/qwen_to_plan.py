@@ -51,7 +51,7 @@ class QwenToPlanTester(Node):
 
         plan = self._wait_for_plan()
         if not plan:
-            self.get_logger().error("Timed out waiting for plan on %s", self._args.results_topic)
+            self.get_logger().error(f"Timed out waiting for plan on {self._args.results_topic}")
             return 1
 
         print("\n=== Generated plan ===")
@@ -60,7 +60,7 @@ class QwenToPlanTester(Node):
 
     def _call_qwen(self) -> str:
         if not self._parser_client.wait_for_service(timeout_sec=self._args.service_timeout):
-            self.get_logger().error("Parser service unavailable: %s", self._args.parser_service)
+            self.get_logger().error(f"Parser service unavailable: {self._args.parser_service}")
             return ""
 
         request = Parser.Request()
@@ -74,7 +74,7 @@ class QwenToPlanTester(Node):
 
     def _call_goals_to_clips(self, qwen_response: str) -> str:
         if not self._goals_client.wait_for_service(timeout_sec=self._args.service_timeout):
-            self.get_logger().error("Goals service unavailable: %s", self._args.goals_service)
+            self.get_logger().error(f"Goals service unavailable: {self._args.goals_service}")
             return ""
 
         request = ClipsString.Request()

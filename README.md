@@ -1,5 +1,7 @@
 # Planning tools: integración de Qwen, CLIPS y ejecución
 
+Revisión documental: **4 de noviembre de 2026**, contrastada con código y launches locales.
+
 ## Panorama general
 
 `planning_tools` conecta la interpretación de comandos con la planificación
@@ -60,7 +62,7 @@ Ejemplo ilustrativo de respuesta semántica:
 ```json
 {
   "input": "Go to the kitchen and find the waving person",
-  "goals": ["go(kitchen)", "find(person, gesture=waving)"]
+  "goals": ["go(kitchen)", "find(person, kind=person, gesture='waving person')"]
 }
 ```
 
@@ -200,25 +202,26 @@ devolver varios valores. La biblioteca convierte ambos formatos (`value` o
 `values`) a `std::vector<std::string>`. Las categorías disponibles dependen de
 los catálogos, no de Qwen ni de las reglas CLIPS.
 
-## Compilación y requisitos pendientes
+## Compilación y requisitos de despliegue
 
 La biblioteca requiere C++17, `rclcpp`, `std_srvs`, `clips_interfaces` y
 `semantic_parser_interfaces`. Los launches requieren además los paquetes
 `clips_launch` y `semantic_parser`; el script utiliza Python, `rclpy` y
 `std_msgs`. El motor requiere Clipspy y el parser Qwen utiliza `httpx`.
 
-En este checkout falta `ExtractEntity.srv`: `semantic_parser_interfaces` solo
-genera `Parser.srv`, mientras `Planning.hpp` incluye `extract_entity.hpp`.
-Por eso **la biblioteca planning_tools no compila todavía**, incluso si se
-desactiva el extractor en el launch. También faltan los catálogos
-`<share de knowledge_bank>/dictionaries/*.yaml` para ejecutar el extractor.
+En este checkout existen `ExtractEntity.srv` y su registro en CMake, así como
+los YAML de `knowledge_bank/dictionaries/` y su instalación en el share.
+`planning_tools` incluye `extract_entity.hpp`: las interfaces deben estar
+compiladas y el entorno actualizado, incluso al desactivar el extractor.
+La presencia de esas fuentes resuelve el pendiente documental anterior; no
+sustituye comprobar una compilación y el despliegue ROS completos.
 
-Una vez resuelta la interfaz, compilar desde la raíz del workspace:
+Con las dependencias disponibles, compilar desde la raíz del workspace:
 
 ```bash
 source /opt/ros/jazzy/setup.bash
 colcon build --packages-up-to \
-  planning_tools semantic_parser clips_launch plan_manager_node
+  planning_tools semantic_parser clips_node clips_launch plan_manager_node knowledge_bank
 source install/setup.bash
 ```
 
@@ -267,18 +270,15 @@ ros2 launch planning_tools planning.launch.xml \
   clips_output:=screen
 ```
 
-En el checkout actual, mientras falten la interfaz y los catálogos del
-extractor descritos arriba, añadir `use_entity_extractor:=false`. El extractor
-no es necesario para crear el plan:
+Para probar solo la creación de planes, se puede omitir el extractor:
 
 ```bash
 ros2 launch planning_tools planning.launch.xml \
   plan_name:=goals use_entity_extractor:=false
 ```
 
-Desactivarlo no resuelve la dependencia de compilación de la biblioteca C++
-con `ExtractEntity`; esa interfaz sigue siendo necesaria para compilar
-`planning_tools` completo.
+Esto no elimina la dependencia de compilación C++ con `ExtractEntity`.
+Los archivos de interfaz y diccionarios ya están presentes en las fuentes.
 
 ### 3. Enviar un comando desde otra terminal
 
@@ -286,7 +286,7 @@ Cargar el mismo entorno ROS y ejecutar el script con el comando entre comillas
 para que se reciba como un único argumento:
 
 ```bash
-python3 planning_tools/scripts/qwen_to_plan.py \
+python3 src/Planning/planning_tools/scripts/qwen_to_plan.py \
   "Go to the living room, find the waving person, and guide them to the inspection point"
 ```
 
@@ -344,7 +344,7 @@ La terminal muestra tres bloques, conforme se completa cada etapa:
 
 ```text
 === Qwen response ===
-{"input": "...", "goals": ["go(living room)", "find(person, gesture=waving)", "guide(person, to=inspection point)"]}
+{"input": "...", "goals": ["go(living room)", "find(person, kind=person, gesture='waving person')", "guide(person, to=inspection point)"]}
 
 === goals_to_clips response ===
 OK
@@ -381,13 +381,19 @@ el servidor y el launch siguen activos.
 Ejemplo con más tiempo de espera:
 
 ```bash
-python3 planning_tools/scripts/qwen_to_plan.py \
+python3 src/Planning/planning_tools/scripts/qwen_to_plan.py \
   "Go to the kitchen and find the waving person" \
   --service-timeout 30 --plan-timeout 10
 ```
 
 `--service-timeout` limita las esperas del script; el timeout HTTP de Qwen
-se configura por separado con `qwen_timeout_sec` en el launch.
+se configura por separado con `qwen_timeout_sec` en el launch. El conversor
+CLIPS espera hasta 3 s por disponibilidad y 5 s por respuesta para **cada**
+servicio interno. Su respuesta confirma el encolado, no la finalización del motor.
+Los timeouts de estas capas no se cancelan entre sí; aumentar solo el límite del
+script no amplía el timeout HTTP ni detiene un trabajo remoto pendiente.
+Este cliente ROS no aplica el protocolo de campañas `/metadata` y `/status`
+del repositorio experimental ni genera identificadores de ensayo.
 
 | Mensaje o situación | Qué revisar |
 |---|---|
@@ -421,3 +427,22 @@ Se retiraron `interpretToClips()`, `primitiveToClips()` y sus clientes de los
 servicios antiguos. Los consumidores deben usar metas JSON y `goalsToClips()`.
 Los tres componentes funcionales del paquete (biblioteca, launch y script)
 tienen un propósito en el flujo actual y se conservan.
+
+## Límites de validación e integración
+
+`qwen_to_plan.py` solo exige una lista `goals`: no comprueba que sea no vacía,
+que todos sus elementos sean strings, ni la corrección de objetivos y acciones.
+El conversor rechaza metas vacías o sintaxis no analizable; las reglas pueden
+consumir una meta no soportada y producir una explicación hablada. Por eso
+`OK`, recibir un plan y observar `GPSR_DONE` son comprobaciones distintas del
+cumplimiento de la orden. Los mensajes no llevan identificador de solicitud:
+usarlos con un único coordinador y sin planes ajenos concurrentes.
+
+El gestor entrega instrucciones; no espera confirmación de ejecución ni recibe
+resultados de acciones. Un nuevo plan válido sustituye el anterior. La gestión
+de fallos físicos, cancelación y recuperación corresponde al coordinador y al
+executor, fuera de este paquete.
+
+Fuentes locales complementarias: [parser](../semantic_parser/README.md),
+[motor y servicios](../clips/README.md) y
+[reglas](../clips/docs/goals_planning_rules.md).
