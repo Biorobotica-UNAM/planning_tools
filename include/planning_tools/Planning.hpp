@@ -112,7 +112,7 @@ public:
    * @return Semantic CD string, or empty string on failure.
    */
   std::string parseSemanticCommand(const std::string &input,
-                                   std::chrono::seconds timeout = 10s);
+                                   std::chrono::seconds timeout = 45s);
 
   /**
    * Ask the Qwen GPSR service to listen to one command and return a goals JSON.
